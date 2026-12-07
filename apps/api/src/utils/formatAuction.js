@@ -28,7 +28,7 @@ export function getUserIdFromReq(req) {
 }
 
 /**
- * Formats an auction object for JSON response, handling reserve price visibility.
+ * Formats an auction object for JSON response, handling reserve price visibility and buy-now price.
  *
  * @param {Object} rawAuction - Raw auction object from DB or cache.
  * @param {number|string|null} [userId] - Optional ID of the requesting user.
@@ -39,8 +39,10 @@ export function formatAuction(rawAuction, userId = null) {
 
   const hasReserveField =
     rawAuction.reservePrice !== undefined || rawAuction.reserve_price !== undefined;
+  const hasBuyNowField =
+    rawAuction.buyNowPrice !== undefined || rawAuction.buy_now_price !== undefined;
 
-  if (!hasReserveField) {
+  if (!hasReserveField && !hasBuyNowField) {
     return rawAuction;
   }
 
@@ -62,6 +64,10 @@ export function formatAuction(rawAuction, userId = null) {
   const isSeller =
     userId !== null && userId !== undefined && Number(userId) === sellerId;
 
+  const rawBuyNow = rawAuction.buyNowPrice ?? rawAuction.buy_now_price;
+  const buyNowPrice =
+    rawBuyNow !== null && rawBuyNow !== undefined ? Number(rawBuyNow) : null;
+
   const formatted = {
     id: Number(rawAuction.id),
     title: rawAuction.title,
@@ -75,7 +81,11 @@ export function formatAuction(rawAuction, userId = null) {
     createdAt: rawAuction.createdAt ?? rawAuction.created_at,
   };
 
-  if (isSeller) {
+  if (hasBuyNowField) {
+    formatted.buyNowPrice = buyNowPrice;
+  }
+
+  if (isSeller && hasReserveField) {
     formatted.reservePrice = reservePrice;
   }
 

@@ -93,6 +93,15 @@ export function createAuctionRouter({ db, cache, eventBus, pingIntervalMs }) {
     auctions.placeBid
   );
 
+  // POST /api/auctions/:id/buy-now
+  router.post(
+    '/:id/buy-now',
+    requireAuth,
+    idempotency,
+    validate(auctionIdParamSchema, 'params'),
+    auctions.buyNow
+  );
+
   return router;
 }
 

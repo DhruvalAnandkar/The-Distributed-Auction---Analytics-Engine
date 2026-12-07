@@ -30,6 +30,17 @@ export const createAuctionSchema = z.object({
       { message: 'Reserve price can have at most 2 decimal places' }
     )
     .optional(),
+  buyNowPrice: z
+    .number()
+    .positive('Buy now price must be greater than 0')
+    .refine(
+      (val) => {
+        const decimalPart = val.toString().split('.')[1];
+        return !decimalPart || decimalPart.length <= 2;
+      },
+      { message: 'Buy now price can have at most 2 decimal places' }
+    )
+    .optional(),
   endsAt: z
     .string({ required_error: 'Ends at date is required' }),
 }).refine(
@@ -55,6 +66,33 @@ export const createAuctionSchema = z.object({
   { 
     message: 'Reserve price must be greater than or equal to start price',
     path: ['reservePrice'],
+  }
+).refine(
+  (data) => {
+    if (data.buyNowPrice !== undefined && data.buyNowPrice !== null) {
+      return data.buyNowPrice >= data.startPrice;
+    }
+    return true;
+  },
+  { 
+    message: 'Buy now price must be greater than or equal to start price',
+    path: ['buyNowPrice'],
+  }
+).refine(
+  (data) => {
+    if (
+      data.buyNowPrice !== undefined &&
+      data.buyNowPrice !== null &&
+      data.reservePrice !== undefined &&
+      data.reservePrice !== null
+    ) {
+      return data.buyNowPrice >= data.reservePrice;
+    }
+    return true;
+  },
+  { 
+    message: 'Buy now price must be greater than or equal to reserve price',
+    path: ['buyNowPrice'],
   }
 );
 
