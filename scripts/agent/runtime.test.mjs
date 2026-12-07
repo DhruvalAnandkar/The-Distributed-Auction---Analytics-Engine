@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTestEnv, parseTapSummary } from './verify.mjs';
-import { isDailyQuotaError, isRetryable, retryDelayMs, parseModelJson } from './llm.mjs';
+import { isDailyQuotaError, isRetryable, retryDelayMs, parseModelJson, escapeControlCharsInStrings } from './llm.mjs';
 
 test('buildTestEnv never passes secrets to model-written code', () => {
   const env = buildTestEnv({
@@ -37,4 +37,25 @@ test('parseModelJson tolerates fences and leading prose', () => {
 test('parseTapSummary reads the final TAP counters', () => {
   const s = parseTapSummary('ok 1 - a\n# tests 3\n# pass 2\n# fail 1\n# cancelled 0\n');
   assert.deepEqual(s, { tests: 3, pass: 2, fail: 1, cancelled: 0 });
+});
+
+test('parseModelJson repairs raw control characters inside strings (the buy-now failure)', () => {
+  // A literal newline and tab inside "content", exactly what broke buy-now.
+  const raw = '{"files":[{"path":"a.js","content":"line1\nline2\tend"}],"summary":"ok"}'
+    .replace('line1\\n', 'line1\n').replace('line2\\t', 'line2\t');
+  assert.throws(() => JSON.parse(raw), /control character/i);
+  const parsed = parseModelJson(raw);
+  assert.equal(parsed.files[0].content, 'line1\nline2\tend');
+  assert.equal(parsed.summary, 'ok');
+});
+
+test('escapeControlCharsInStrings leaves valid JSON and existing escapes untouched', () => {
+  const valid = '{\n  "a": "x\\ny \\"q\\" \\\\",\n  "b": [1, 2]\n}';
+  assert.equal(escapeControlCharsInStrings(valid), valid);
+  assert.deepEqual(parseModelJson(valid), JSON.parse(valid));
+  assert.equal(escapeControlCharsInStrings('{"k":"a\u0001b"}'), '{"k":"a\\u0001b"}');
+});
+
+test('parseModelJson still reports genuinely broken JSON with the original reason', () => {
+  assert.throws(() => parseModelJson('{"a": [1, 2'), /not valid JSON/);
 });

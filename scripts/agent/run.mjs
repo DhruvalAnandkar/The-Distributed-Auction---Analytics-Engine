@@ -166,6 +166,7 @@ Respond with ONE JSON object and nothing else:
 }
 Rules:
 - "content" is the ENTIRE file, never a diff or a fragment. Include every file you create or change.
+- The response must be strictly valid JSON: inside every string, write line breaks as \\n, tabs as \\t, backslashes as \\\\ and double quotes as \\". Never put a raw line break or tab inside a string.
 - Add at least one NEW test file apps/api/test/<feature>.test.js covering success AND failure paths.
 - Never modify existing files under apps/api/test/ (including helpers). Existing tests must keep passing.
 - Only import packages listed in apps/api/package.json, the task's "dependencies", or node: built-ins.

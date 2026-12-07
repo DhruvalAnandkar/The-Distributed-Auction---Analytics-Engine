@@ -999,9 +999,8 @@
       "dependsOn": [
         "reserve-price"
       ],
-      "status": "blocked",
-      "attempts": 3,
-      "lastError": "Bad control character in string literal in JSON at position 47356 (line 27 column 3958)"
+      "status": "pending",
+      "attempts": 0
     },
     {
       "id": "price-history",
