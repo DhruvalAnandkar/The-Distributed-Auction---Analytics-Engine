@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS auctions(
     description TEXT,
     start_price NUMERIC(12, 2) NOT NULL CHECK (start_price > 0),
     reserve_price NUMERIC(12, 2) CHECK (reserve_price IS NULL OR reserve_price >= start_price),
+    buy_now_price NUMERIC(12, 2) CHECK (buy_now_price IS NULL OR buy_now_price >= start_price),
     current_price NUMERIC(12, 2) NOT NULL CHECK (current_price >= start_price),
     status VARCHAR(20) DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACTIVE', 'CLOSED')),
     seller_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS auctions(
 );
 
 ALTER TABLE auctions ADD COLUMN IF NOT EXISTS reserve_price NUMERIC(12, 2) CHECK (reserve_price IS NULL OR reserve_price >= start_price);
+ALTER TABLE auctions ADD COLUMN IF NOT EXISTS buy_now_price NUMERIC(12, 2) CHECK (buy_now_price IS NULL OR buy_now_price >= start_price);
 ALTER TABLE auctions ADD COLUMN IF NOT EXISTS original_ends_at TIMESTAMP WITH TIME ZONE;
 
 -- Index frequently scanned columns to optimize query execuation

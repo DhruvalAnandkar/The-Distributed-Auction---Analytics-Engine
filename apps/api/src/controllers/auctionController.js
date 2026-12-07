@@ -20,6 +20,7 @@ export const BUCKET_DATE_TRUNC_MAP = Object.freeze({
  * @property {string} [description] - Optional auction description.
  * @property {number} startPrice - Starting price (> 0).
  * @property {number} [reservePrice] - Optional reserve price (>= startPrice).
+ * @property {number} [buyNowPrice] - Optional buy now price (>= startPrice).
  * @property {string} endsAt - ISO date string at least 1 min in the future.
  */
 
@@ -48,18 +49,73 @@ export function createAuctionController({
   /**
    * POST /api/auctions
    * Creates a new auction associated with the authenticated user.
-   *
+ *
    * @param {import('express').Request<{}, {}, AuctionCreationPayload>} req
    * @param {import('express').Response} res
    * @param {import('express').NextFunction} next
    */
   const createAuction = async (req, res, next) => {
-    const { title, description, startPrice, reservePrice, endsAt } = req.body;
+    const { title, description, startPrice, reservePrice, buyNowPrice, endsAt } = req.body;
     const sellerId = req.user.id;
+
+    const hasReserve = reservePrice !== undefined && reservePrice !== null;
+    const hasBuyNow = buyNowPrice !== undefined && buyNowPrice !== null;
 
     try {
       let result;
-      if (reservePrice !== undefined && reservePrice !== null) {
+      if (hasReserve && hasBuyNow) {
+        result = await db.query(
+          `INSERT INTO auctions (
+            title,
+            description,
+            start_price,
+            reserve_price,
+            buy_now_price,
+            current_price,
+            status,
+            seller_id,
+            ends_at
+          ) VALUES ($1, $2, $3, $4, $5, $3, 'ACTIVE', $6, $7)
+          RETURNING 
+            id,
+            title,
+            description,
+            start_price as "startPrice",
+            reserve_price as "reservePrice",
+            buy_now_price as "buyNowPrice",
+            current_price as "currentPrice",
+            status,
+            seller_id as "sellerId",
+            ends_at as "endsAt",
+            created_at as "createdAt"`,
+          [title, description || null, startPrice, reservePrice, buyNowPrice, sellerId, endsAt]
+        );
+      } else if (hasBuyNow) {
+        result = await db.query(
+          `INSERT INTO auctions (
+            title,
+            description,
+            start_price,
+            buy_now_price,
+            current_price,
+            status,
+            seller_id,
+            ends_at
+          ) VALUES ($1, $2, $3, $4, $3, 'ACTIVE', $5, $6)
+          RETURNING 
+            id,
+            title,
+            description,
+            start_price as "startPrice",
+            buy_now_price as "buyNowPrice",
+            current_price as "currentPrice",
+            status,
+            seller_id as "sellerId",
+            ends_at as "endsAt",
+            created_at as "createdAt"`,
+          [title, description || null, startPrice, buyNowPrice, sellerId, endsAt]
+        );
+      } else if (hasReserve) {
         result = await db.query(
           `INSERT INTO auctions (
             title,
@@ -197,6 +253,7 @@ export function createAuctionController({
            description,
            start_price as "startPrice",
            reserve_price as "reservePrice",
+           buy_now_price as "buyNowPrice",
            current_price as "currentPrice",
            status,
            seller_id as "sellerId",
@@ -265,6 +322,7 @@ export function createAuctionController({
           description,
           start_price as "startPrice",
           reserve_price as "reservePrice",
+          buy_now_price as "buyNowPrice",
           current_price as "currentPrice",
           status,
           seller_id as "sellerId",
@@ -319,6 +377,7 @@ export function createAuctionController({
             description,
             start_price as "startPrice",
             reserve_price as "reservePrice",
+            buy_now_price as "buyNowPrice",
             current_price as "currentPrice",
             status,
             seller_id as "sellerId",
@@ -563,6 +622,172 @@ export function createAuctionController({
   };
 
   /**
+   * POST /api/auctions/:id/buy-now
+   * Purchases an auction immediately at buy_now_price in a FOR UPDATE transaction.
+   * Inserts a bid at buy_now_price and closes the auction.
+   * Seller receives 403. Closed or expired auctions return 409.
+   *
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   * @param {import('express').NextFunction} next
+   */
+  const buyNow = async (req, res, next) => {
+    const { id } = req.params;
+    const userId = req.user.id;
+
+    let client;
+    try {
+      client = await db.connect();
+      await client.query('BEGIN');
+
+      const auctionResult = await client.query(
+        `SELECT 
+          id,
+          current_price as "currentPrice",
+          buy_now_price as "buyNowPrice",
+          reserve_price as "reservePrice",
+          status,
+          seller_id as "sellerId",
+          ends_at as "endsAt"
+        FROM auctions
+        WHERE id = $1
+        FOR UPDATE`,
+        [id]
+      );
+
+      if (auctionResult.rows.length === 0) {
+        throw new AppError(404, 'Auction not found');
+      }
+
+      const auction = auctionResult.rows[0];
+      const sellerId = Number(auction.sellerId ?? auction.seller_id);
+
+      if (sellerId === Number(userId)) {
+        throw new AppError(403, 'Sellers cannot buy now on their own auctions');
+      }
+
+      const rawBuyNow = auction.buyNowPrice ?? auction.buy_now_price;
+      if (rawBuyNow === null || rawBuyNow === undefined) {
+        throw new AppError(400, 'Auction does not have a buy-now price');
+      }
+
+      const buyNowPrice = Number(rawBuyNow);
+      const now = new Date();
+      const endsAt = new Date(auction.endsAt ?? auction.ends_at);
+
+      if (auction.status !== 'ACTIVE' || endsAt <= now) {
+        throw new AppError(409, 'Auction is not active or has ended');
+      }
+
+      const previousHighestBidResult = await client.query(
+        `SELECT bidder_id as "bidderId" FROM bids WHERE auction_id = $1 ORDER BY amount DESC, id DESC LIMIT 1`,
+        [id]
+      );
+
+      const bidResult = await client.query(
+        `INSERT INTO bids (
+          auction_id,
+          bidder_id,
+          amount
+        ) VALUES ($1, $2, $3)
+        RETURNING 
+          id,
+          auction_id as "auctionId",
+          bidder_id as "bidderId",
+          amount,
+          created_at as "createdAt"`,
+        [id, userId, buyNowPrice]
+      );
+
+      const bid = bidResult.rows[0];
+
+      await client.query(
+        `UPDATE auctions SET current_price = $1, status = 'CLOSED' WHERE id = $2`,
+        [buyNowPrice, id]
+      );
+
+      await client.query(
+        `INSERT INTO domain_events (event_type, payload) VALUES ($1, $2)`,
+        [
+          'BidPlaced',
+          JSON.stringify({
+            bidId: Number(bid.id),
+            auctionId: Number(id),
+            bidderId: Number(userId),
+            amount: buyNowPrice,
+          }),
+        ]
+      );
+
+      await client.query(
+        `INSERT INTO domain_events (event_type, payload) VALUES ($1, $2)`,
+        [
+          'AuctionClosed',
+          JSON.stringify({
+            auctionId: Number(id),
+            winnerId: Number(userId),
+            winningAmount: buyNowPrice,
+          }),
+        ]
+      );
+
+      if (previousHighestBidResult.rows.length > 0) {
+        const prevBidderId = Number(
+          previousHighestBidResult.rows[0].bidderId ?? previousHighestBidResult.rows[0].bidder_id
+        );
+        if (prevBidderId !== Number(userId)) {
+          await client.query(
+            `INSERT INTO notifications (user_id, auction_id, type) VALUES ($1, $2, 'OUTBID')`,
+            [prevBidderId, id]
+          );
+        }
+      }
+
+      await client.query('COMMIT');
+
+      if (cache) {
+        cache.delete(Number(id));
+      }
+
+      const responsePayload = {
+        bid: {
+          id: Number(bid.id),
+          auctionId: Number(bid.auctionId ?? bid.auction_id),
+          bidderId: Number(bid.bidderId ?? bid.bidder_id),
+          amount: buyNowPrice,
+          createdAt: bid.createdAt ?? bid.created_at,
+        },
+        auction: {
+          id: Number(id),
+          status: 'CLOSED',
+          currentPrice: buyNowPrice,
+          winnerId: Number(userId),
+          winningAmount: buyNowPrice,
+        },
+      };
+
+      if (eventBus) {
+        eventBus.emit(`auction:${id}`, responsePayload);
+      }
+
+      return res.status(200).json(responsePayload);
+    } catch (err) {
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (_) {
+          // ignore rollback failure
+        }
+      }
+      next(err);
+    } finally {
+      if (client) {
+        client.release();
+      }
+    }
+  };
+
+  /**
    * GET /api/auctions/:id/bids
    * Fetches bid history for an auction, newest first, with bidder usernames and highest bid.
    *
@@ -749,6 +974,7 @@ export function createAuctionController({
     listAuctions,
     getAuctionById,
     placeBid,
+    buyNow,
     getBidHistory,
     getPriceHistory,
     streamAuctionEvents,
