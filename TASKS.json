@@ -1081,9 +1081,9 @@
       "dependsOn": [
         "buy-now"
       ],
-      "status": "pending",
-      "attempts": 2,
-      "lastError": "Test suite failed: 2 failing of 300 tests (exit 1)."
+      "status": "blocked",
+      "attempts": 3,
+      "lastError": "Test suite failed: 1 failing of 298 tests (exit 1)."
     },
     {
       "id": "openapi-spec",
