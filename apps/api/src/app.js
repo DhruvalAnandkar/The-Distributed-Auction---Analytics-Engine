@@ -1,5 +1,6 @@
 import express from 'express';
 import defaultPool from './config/db.js';
+import openapiDocument from './docs/openapi.js';
 import { createUserRouter } from './routes/userRoutes.js';
 import { createAuctionRouter } from './routes/auctionRoutes.js';
 import { createAdminRouter } from './routes/adminRoutes.js';
@@ -66,6 +67,10 @@ export function createApp({
     }
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
     res.send(metrics.toPrometheus());
+  });
+
+  app.get('/api/openapi.json', (req, res) => {
+    res.json(openapiDocument);
   });
 
   app.use('/api/users', createUserRouter({ db }));
