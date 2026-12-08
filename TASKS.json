@@ -1125,8 +1125,14 @@
         "apps/api/src/**",
         "apps/api/test/**"
       ],
-      "status": "pending",
-      "attempts": 0
+      "status": "done",
+      "attempts": 1,
+      "completedAt": "2026-12-08T22:39:04.155Z",
+      "files": [
+        "apps/api/src/docs/openapi.js",
+        "apps/api/src/app.js",
+        "apps/api/test/openapi.test.js"
+      ]
     }
   ]
 }
