@@ -59,3 +59,17 @@ test('escapeControlCharsInStrings leaves valid JSON and existing escapes untouch
 test('parseModelJson still reports genuinely broken JSON with the original reason', () => {
   assert.throws(() => parseModelJson('{"a": [1, 2'), /not valid JSON/);
 });
+
+test('parseModelJson repairs invalid backslash escapes like \\d (the seller-ratings failure)', () => {
+  // The model wrote a regex with a single backslash inside a JSON string.
+  const raw = String.raw`{"files":[{"path":"a.js","content":"const re = /^\d+$/; const p = 'C:\\temp';"}]}`;
+  assert.throws(() => JSON.parse(raw), /escaped character/i);
+  const parsed = parseModelJson(raw);
+  assert.equal(parsed.files[0].content, String.raw`const re = /^\d+$/; const p = 'C:\temp';`);
+});
+
+test('escape repair keeps valid escapes and \\uXXXX intact, fixes a broken \\u', () => {
+  const valid = String.raw`{"a":"q\"x\\y\/z\n\t\u00e9"}`;
+  assert.equal(escapeControlCharsInStrings(valid), valid);
+  assert.deepEqual(parseModelJson(String.raw`{"a":"bad \u12 here"}`), { a: String.raw`bad \u12 here` });
+});

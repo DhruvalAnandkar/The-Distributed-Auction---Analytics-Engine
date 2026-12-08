@@ -79,15 +79,43 @@ export function runTests(repoRoot) {
   return { ok, timedOut, exitCode: r.status, ...summary, output };
 }
 
-/** Keeps the parts of a TAP log that explain failures, within a size budget. */
+/**
+ * Builds the failure report from a TAP log: every failing test ("not ok") with
+ * its YAML diagnostic block (error message, expected/actual values, location,
+ * stack), failures FIRST. Passing tests and console noise are left out, so the
+ * real reason is never pushed past the size limit. If the log has no "not ok"
+ * line (for example the runner crashed), the last 200 lines are returned.
+ */
 export function failureExcerpt(output, maxChars = 12_000) {
-  const lines = output.split('\n');
-  const keep = [];
-  lines.forEach((line, i) => {
-    if (/^\s*not ok\b/.test(line) || /Error|error:|AssertionError|expected|actual|SyntaxError/.test(line)) {
-      keep.push(...lines.slice(Math.max(0, i - 2), i + 25));
+  const lines = String(output || '').split('\n');
+  const blocks = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/^\s*not ok\b/.test(lines[i])) continue;
+    const block = [lines[i].trim()];
+    // The YAML diagnostic block follows, indented, between "---" and "...".
+    let j = i + 1;
+    if (j < lines.length && /^\s*---\s*$/.test(lines[j])) {
+      for (j += 1; j < lines.length && !/^\s*\.\.\.\s*$/.test(lines[j]); j += 1) {
+        block.push(lines[j]);
+        if (block.length > 60) {
+          block.push('    ...[diagnostics truncated]');
+          break;
+        }
+      }
     }
-  });
-  const text = (keep.length ? [...new Set(keep)] : lines.slice(-200)).join('\n');
+    blocks.push(block.join('\n'));
+  }
+
+  if (!blocks.length) {
+    const tail = lines.slice(-200).join('\n');
+    return tail.length > maxChars ? `...[truncated]\n${tail.slice(-maxChars)}` : tail;
+  }
+
+  // Leaf failures carry the real assertion; parent "not ok" lines repeat
+  // "N subtests failed". Show the leaves first.
+  const isParent = (b) => /subtests? failed|failureType: 'subtestsFailed'/.test(b);
+  const ordered = [...blocks.filter((b) => !isParent(b)), ...blocks.filter(isParent)];
+  const names = ordered.map((b) => `- ${b.split('\n')[0].replace(/^not ok \d+ - /, '')}`);
+  const text = `${ordered.length} failing test(s):\n${names.join('\n')}\n\nDetails:\n${ordered.join('\n\n')}`;
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n...[truncated]` : text;
 }

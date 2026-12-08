@@ -170,36 +170,44 @@ export function createModel({
 }
 
 /**
- * Escapes raw control characters (U+0000-U+001F) that appear INSIDE JSON
- * string literals. LLMs sometimes emit a literal newline or tab inside a long
- * "content" string instead of \\n / \\t, which JSON.parse rejects with
- * "Bad control character in string literal". Characters outside strings
- * (ordinary JSON whitespace) and already-escaped sequences are left alone, so
- * valid JSON is returned unchanged.
+ * Repairs the two string-level mistakes LLMs make when writing source code
+ * into JSON strings, both of which make JSON.parse fail:
+ *  - raw control characters (a literal newline or tab) inside a string:
+ *    "Bad control character in string literal"
+ *  - a backslash before a character JSON does not allow, such as \\d or \\s
+ *    in a regex: "Bad escaped character"
+ * Characters outside strings and valid escapes (\\" \\\\ \\/ \\b \\f \\n
+ * \\r \\t \\uXXXX) are left untouched, so valid JSON is returned unchanged.
  */
 export function escapeControlCharsInStrings(text) {
   const named = { '\n': '\\n', '\r': '\\r', '\t': '\\t', '\b': '\\b', '\f': '\\f' };
+  const src = String(text);
   let out = '';
   let inString = false;
-  let escaped = false;
-  for (const ch of String(text)) {
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-        out += ch;
-      } else if (ch === '\\') {
-        escaped = true;
-        out += ch;
-      } else if (ch === '"') {
-        inString = false;
-        out += ch;
-      } else if (ch.charCodeAt(0) < 0x20) {
-        out += named[ch] || `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
-      } else {
-        out += ch;
-      }
-    } else {
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (!inString) {
       if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '\\') {
+      const next = src[i + 1];
+      if (next !== undefined && '"\\/bfnrt'.includes(next)) {
+        out += ch + next;
+        i += 1;
+      } else if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) {
+        out += src.slice(i, i + 6);
+        i += 5;
+      } else {
+        out += '\\\\'; // invalid escape: keep the backslash as a literal backslash
+      }
+    } else if (ch === '"') {
+      inString = false;
+      out += ch;
+    } else if (ch.charCodeAt(0) < 0x20) {
+      out += named[ch] || `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    } else {
       out += ch;
     }
   }
