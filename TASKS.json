@@ -1081,7 +1081,9 @@
       "dependsOn": [
         "buy-now"
       ],
-      "status": "pending"
+      "status": "pending",
+      "attempts": 1,
+      "lastError": "Test suite failed: 1 failing of 301 tests (exit 1)."
     },
     {
       "id": "openapi-spec",
