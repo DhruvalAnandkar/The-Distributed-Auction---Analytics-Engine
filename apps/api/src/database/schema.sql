@@ -116,3 +116,15 @@ CREATE TABLE IF NOT EXISTS domain_events(
 );
 
 CREATE INDEX IF NOT EXISTS idx_domain_events_unpublished ON domain_events(published_at, claimed_at, id);
+
+-- Core SELLER_RATINGS table (one rating per closed auction, by the winning bidder)
+CREATE TABLE IF NOT EXISTS seller_ratings(
+    auction_id INTEGER PRIMARY KEY REFERENCES auctions(id) ON DELETE CASCADE,
+    rater_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    seller_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    score SMALLINT NOT NULL CHECK (score BETWEEN 1 AND 5),
+    comment VARCHAR(500),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_seller_ratings_seller_id ON seller_ratings(seller_id);

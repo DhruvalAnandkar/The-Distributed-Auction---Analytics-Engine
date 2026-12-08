@@ -968,6 +968,89 @@ export function createAuctionController({
     }
   };
 
+  /**
+   * POST /api/auctions/:id/rating
+   * Winning bidder of a CLOSED auction rates its seller once.
+   */
+  const rateSeller = async (req, res, next) => {
+    const { id } = req.params;
+    const raterId = getUserIdFromReq(req);
+    const { score, comment } = req.body;
+
+    try {
+      const auctionResult = await db.query(
+        `SELECT id, status, seller_id as "sellerId"
+         FROM auctions
+         WHERE id = $1`,
+        [id]
+      );
+
+      if (auctionResult.rows.length === 0) {
+        return next(new AppError(404, 'Auction not found'));
+      }
+
+      const auction = auctionResult.rows[0];
+      const status = auction.status;
+      const sellerId = Number(auction.sellerId ?? auction.seller_id);
+
+      if (status !== 'CLOSED') {
+        return next(new AppError(403, 'Only closed auctions can be rated'));
+      }
+
+      const winnerResult = await db.query(
+        `SELECT bidder_id as "bidderId"
+         FROM bids
+         WHERE auction_id = $1
+         ORDER BY amount DESC, id DESC
+         LIMIT 1`,
+        [id]
+      );
+
+      if (winnerResult.rows.length === 0) {
+        return next(new AppError(403, 'Auction has no winning bidder'));
+      }
+
+      const winnerId = Number(winnerResult.rows[0].bidderId ?? winnerResult.rows[0].bidder_id);
+      if (winnerId !== Number(raterId)) {
+        return next(new AppError(403, 'Only the winning bidder can rate this seller'));
+      }
+
+      const existing = await db.query(
+        `SELECT auction_id FROM seller_ratings WHERE auction_id = $1`,
+        [id]
+      );
+      if (existing.rows.length > 0) {
+        return next(new AppError(409, 'Auction has already been rated'));
+      }
+
+      const insert = await db.query(
+        `INSERT INTO seller_ratings (auction_id, rater_id, seller_id, score, comment)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING auction_id as "auctionId",
+                   rater_id as "raterId",
+                   seller_id as "sellerId",
+                   score,
+                   comment,
+                   created_at as "createdAt"`,
+        [id, raterId, sellerId, score, comment ?? null]
+      );
+
+      const row = insert.rows[0];
+      return res.status(201).json({
+        rating: {
+          auctionId: Number(row.auctionId ?? row.auction_id),
+          raterId: Number(row.raterId ?? row.rater_id),
+          sellerId: Number(row.sellerId ?? row.seller_id),
+          score: Number(row.score),
+          comment: row.comment ?? null,
+          createdAt: row.createdAt ?? row.created_at,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   return {
     createAuction,
     updateAuction,
@@ -978,6 +1061,7 @@ export function createAuctionController({
     getBidHistory,
     getPriceHistory,
     streamAuctionEvents,
+    rateSeller,
   };
 }
 

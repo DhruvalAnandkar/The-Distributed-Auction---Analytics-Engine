@@ -199,6 +199,14 @@ export function escapeControlCharsInStrings(text) {
       } else if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) {
         out += src.slice(i, i + 6);
         i += 5;
+      } else if (next !== undefined && next.charCodeAt(0) < 0x20) {
+        // Model used a dangling backslash as a line-continuation before a raw
+        // control character. Drop the backslash and escape the control char so
+        // the parsed source does NOT end up with a trailing "\" (syntax error).
+        out += named[next] || `\\u${next.charCodeAt(0).toString(16).padStart(4, '0')}`;
+        i += 1;
+      } else if (next === undefined) {
+        // Trailing backslash at end of input: drop it.
       } else {
         out += '\\\\'; // invalid escape: keep the backslash as a literal backslash
       }
@@ -219,6 +227,18 @@ export function escapeControlCharsInStrings(text) {
  * control characters inside strings. Throws the ORIGINAL parse error if no
  * repair works, so the failure report stays accurate.
  */
+/**
+ * Strips dangling backslashes at end-of-line from model-written source so a
+ * repaired JSON escape cannot land as `hash;\` in a .js file.
+ */
+export function sanitizeAppliedContent(content, filePath = '') {
+  const text = String(content ?? '');
+  if (!/\.(m?js|cjs|ts|tsx|jsx)$/i.test(filePath) && filePath !== '') {
+    return text;
+  }
+  return text.replace(/\\(?=\r?\n)/g, '').replace(/\\\s*$/g, '');
+}
+
 export function parseModelJson(text) {
   const trimmed = String(text || '').trim();
   const unfenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -232,7 +252,15 @@ export function parseModelJson(text) {
   let firstError;
   for (const candidate of candidates) {
     try {
-      return JSON.parse(candidate);
+      const parsed = JSON.parse(candidate);
+      if (parsed && Array.isArray(parsed.files)) {
+        parsed.files = parsed.files.map((f) =>
+          f && typeof f.content === 'string'
+            ? { ...f, content: sanitizeAppliedContent(f.content, f.path || '') }
+            : f
+        );
+      }
+      return parsed;
     } catch (error) {
       firstError = firstError || error;
     }

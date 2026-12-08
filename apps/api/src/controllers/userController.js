@@ -720,6 +720,46 @@ export function createUserController({ db }) {
     }
   };
 
+  /**
+   * GET /api/users/:id/ratings
+   * Public seller rating aggregate. Does not change GET /api/users/:id.
+   */
+  const getUserRatings = async (req, res, next) => {
+    const { id } = req.params;
+
+    try {
+      const userResult = await db.query(`SELECT id FROM users WHERE id = $1`, [id]);
+      if (userResult.rows.length === 0) {
+        return next(new AppError(404, 'User not found'));
+      }
+
+      const stats = await db.query(
+        `SELECT
+           COUNT(*)::int as "ratingCount",
+           ROUND(AVG(score)::numeric, 2) as "ratingAverage"
+         FROM seller_ratings
+         WHERE seller_id = $1`,
+        [id]
+      );
+
+      const row = stats.rows[0] || {};
+      const ratingCount = Number(row.ratingCount ?? row.rating_count ?? 0);
+      const rawAverage = row.ratingAverage ?? row.rating_average;
+      const ratingAverage =
+        ratingCount === 0 || rawAverage === null || rawAverage === undefined
+          ? null
+          : Number(rawAverage);
+
+      return res.status(200).json({
+        sellerId: Number(id),
+        ratingAverage,
+        ratingCount,
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   return {
     registerUser,
     loginUser,
@@ -727,6 +767,7 @@ export function createUserController({ db }) {
     logoutUser,
     getCurrentUser,
     getUserProfile,
+    getUserRatings,
     updateProfile,
     changePassword,
     getMyAuctions,

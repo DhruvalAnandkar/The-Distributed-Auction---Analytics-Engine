@@ -9,6 +9,7 @@ import {
   placeBidSchema,
   bidHistoryQuerySchema,
   priceHistoryQuerySchema,
+  rateSellerSchema,
 } from '../validators/auctionValidators.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
@@ -100,6 +101,15 @@ export function createAuctionRouter({ db, cache, eventBus, pingIntervalMs }) {
     idempotency,
     validate(auctionIdParamSchema, 'params'),
     auctions.buyNow
+  );
+
+  // POST /api/auctions/:id/rating
+  router.post(
+    '/:id/rating',
+    requireAuth,
+    validate(auctionIdParamSchema, 'params'),
+    validate(rateSellerSchema),
+    auctions.rateSeller
   );
 
   return router;

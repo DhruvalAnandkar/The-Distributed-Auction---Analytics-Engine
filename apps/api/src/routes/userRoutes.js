@@ -68,6 +68,9 @@ export function createUserRouter({ db }) {
   // POST /api/users/me/password
   router.post('/me/password', requireAuth, validate(changePasswordSchema), users.changePassword);
 
+  // GET /api/users/:id/ratings (must be registered before /:id)
+  router.get('/:id/ratings', validate(userIdParamSchema, 'params'), users.getUserRatings);
+
   // GET /api/users/:id
   router.get('/:id', validate(userIdParamSchema, 'params'), users.getUserProfile);
 

@@ -185,3 +185,15 @@ export const bidHistoryQuerySchema = z.object({
 export const priceHistoryQuerySchema = z.object({
   bucket: z.enum(['minute', 'hour', 'day']),
 });
+
+/**
+ * Zod schema for validating seller rating payloads.
+ */
+export const rateSellerSchema = z.object({
+  score: z
+    .number({ required_error: 'Score is required' })
+    .int('Score must be an integer')
+    .min(1, 'Score must be between 1 and 5')
+    .max(5, 'Score must be between 1 and 5'),
+  comment: z.string().max(500, 'Comment must be at most 500 characters').optional(),
+});

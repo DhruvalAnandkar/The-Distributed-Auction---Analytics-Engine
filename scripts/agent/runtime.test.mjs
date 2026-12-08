@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTestEnv, parseTapSummary } from './verify.mjs';
-import { isDailyQuotaError, isRetryable, retryDelayMs, parseModelJson, escapeControlCharsInStrings } from './llm.mjs';
+import {
+  isDailyQuotaError,
+  isRetryable,
+  retryDelayMs,
+  parseModelJson,
+  escapeControlCharsInStrings,
+  sanitizeAppliedContent,
+} from './llm.mjs';
 
 test('buildTestEnv never passes secrets to model-written code', () => {
   const env = buildTestEnv({
@@ -72,4 +79,22 @@ test('escape repair keeps valid escapes and \\uXXXX intact, fixes a broken \\u',
   const valid = String.raw`{"a":"q\"x\\y\/z\n\t\u00e9"}`;
   assert.equal(escapeControlCharsInStrings(valid), valid);
   assert.deepEqual(parseModelJson(String.raw`{"a":"bad \u12 here"}`), { a: String.raw`bad \u12 here` });
+});
+
+test('parseModelJson drops dangling backslash before a raw newline (seller-ratings syntax crash)', () => {
+  // Invalid JSON: a backslash followed by a literal newline inside a string.
+  const payload =
+    '{"files":[{"path":"a.js","content":"return cleanClient === hash;\\' + '\n' + 'nextLine();"}]}';
+  assert.throws(() => JSON.parse(payload));
+  const parsed = parseModelJson(payload);
+  assert.equal(parsed.files[0].content, 'return cleanClient === hash;\nnextLine();');
+  assert.ok(!/hash;\\/.test(parsed.files[0].content));
+});
+
+test('sanitizeAppliedContent strips end-of-line dangling backslashes from JS', () => {
+  assert.equal(
+    sanitizeAppliedContent('return cleanClient === hash;\\\nnextLine();\n', 'apps/api/src/x.js'),
+    'return cleanClient === hash;\nnextLine();\n'
+  );
+  assert.equal(sanitizeAppliedContent(String.raw`keep \d and C:\temp`, 'a.js'), String.raw`keep \d and C:\temp`);
 });
