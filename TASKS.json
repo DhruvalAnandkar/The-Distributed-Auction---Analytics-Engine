@@ -1082,8 +1082,8 @@
         "buy-now"
       ],
       "status": "pending",
-      "attempts": 1,
-      "lastError": "Test suite failed: 1 failing of 301 tests (exit 1)."
+      "attempts": 2,
+      "lastError": "Test suite failed: 2 failing of 300 tests (exit 1)."
     },
     {
       "id": "openapi-spec",
